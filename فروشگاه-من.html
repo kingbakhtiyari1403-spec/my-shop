@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>فروشگاه من</title>
+<link rel="manifest" href="manifest.json"/>
+<meta name="theme-color" content="#DC2626"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="فروشگاه من"/>
+<link rel="apple-touch-icon" href="icon-192.png"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Tahoma,Arial,sans-serif;background:#fafafa;direction:rtl}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#f1f1f1}
+::-webkit-scrollbar-thumb{background:#DC2626;border-radius:3px}
+input,select,button{font-family:Tahoma,Arial,sans-serif}
+.bottom-nav{display:none;position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:2px solid #fecaca;z-index:200;padding:6px 0 8px}
+.bottom-nav-inner{display:flex;overflow-x:auto;gap:0;scrollbar-width:none}
+.bottom-nav-inner::-webkit-scrollbar{display:none}
+.bn-item{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 14px;border:none;background:none;cursor:pointer;min-width:70px;font-family:Tahoma,Arial,sans-serif}
+.bn-item span.icon{font-size:20px}
+.bn-item span.label{font-size:10px;color:#888;white-space:nowrap}
+.bn-item.active span.label{color:#DC2626;font-weight:700}
+.sidebar{width:210px;background:linear-gradient(160deg,#DC2626 0%,#991B1B 100%);height:100vh;position:fixed;right:0;top:0;display:flex;flex-direction:column;z-index:100}
+.main-content{margin-right:210px;padding:28px;min-height:100vh}
+@media(max-width:700px){
+  .sidebar{display:none}
+  .bottom-nav{display:block}
+  .main-content{margin-right:0;padding:14px 10px 80px}
+}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:9px 12px;text-align:right}
+thead tr{background:#fef2f2}
+th{color:#DC2626;font-weight:700;border-bottom:2px solid #fecaca}
+tbody tr{border-bottom:1px solid #f3f4f6}
+/* Lock screen */
+.lock-screen{position:fixed;inset:0;background:linear-gradient(135deg,#DC2626 0%,#7f1d1d 100%);display:flex;align-items:center;justify-content:center;z-index:9999}
+.lock-box{background:#fff;border-radius:24px;padding:36px 28px;width:100%;max-width:360px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.pin-dots{display:flex;justify-content:center;gap:14px;margin:20px 0}
+.pin-dot{width:16px;height:16px;border-radius:50%;border:2.5px solid #DC2626;transition:background .2s}
+.pin-dot.filled{background:#DC2626}
+.pin-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+.pin-btn{background:#f9fafb;border:1.5px solid #e5e7eb;border-radius:14px;padding:16px;font-size:22px;font-weight:700;cursor:pointer;color:#111;transition:background .15s}
+.pin-btn:active{background:#fef2f2;border-color:#DC2626}
+.pin-del{background:#fee2e2;border-color:#fca5a5;color:#DC2626}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useCallback}=React;
+
+// ===================== STORAGE HELPERS =====================
+const LS_KEY="shop_data_v1";
+const LS_PIN="shop_pin_v1";
+const LS_SESSION="shop_session_v1";
+
+function saveToStorage(data){
+  try{ localStorage.setItem(LS_KEY,JSON.stringify(data)); }catch(e){}
+}
+function loadFromStorage(){
+  try{ const d=localStorage.getItem(LS_KEY); return d?JSON.parse(d):null; }catch(e){ return null; }
+}
+function savePin(pin){ try{ localStorage.setItem(LS_PIN,pin); }catch(e){} }
+function loadPin(){ try{ return localStorage.getItem(LS_PIN)||null; }catch(e){ return null; } }
+function saveSession(){ try{ localStorage.setItem(LS_SESSION,Date.now()); }catch(e){} }
+function checkSession(){
+  try{
+    const t=localStorage.getItem(LS_SESSION);
+    if(!t)return false;
+    return (Date.now()-Number(t))<30*60*1000; // 30 min
+  }catch(e){ return false; }
+}
+function clearSession(){ try{ localStorage.removeItem(LS_SESSION); }catch(e){} }
+
+// ===================== CONSTANTS =====================
+const CIGARETTE_BRANDS=[
+  {id:"winston",name:"وینستون",icon:"🔴",color:"#C8102E"},
+  {id:"camel",name:"کمل",icon:"🐪",color:"#C8923A"},
+  {id:"marlboro",name:"مارلبورو",icon:"🤠",color:"#CC0000"},
+  {id:"bahman",name:"بهمن",icon:"🌿",color:"#2E7D32"},
+  {id:"homa",name:"هما",icon:"🦅",color:"#1565C0"},
+  {id:"more",name:"مور",icon:"⚫",color:"#212121"},
+];
+const PRODUCT_CATEGORIES=[
+  {id:"cigarette",label:"سیگار",icon:"🚬"},
+  {id:"drink",label:"نوشیدنی",icon:"🥤"},
+  {id:"hookah",label:"قلیون",icon:"💨"},
+  {id:"tobacco",label:"تنباکو",icon:"🌿"},
+  {id:"coal",label:"زغال",icon:"🔥"},
+  {id:"lighter",label:"فندک",icon:"🔦"},
+];
+const TABS=[
+  {id:"dashboard",label:"داشبورد",icon:"📊"},
+  {id:"sell",label:"ثبت فروش",icon:"💰"},
+  {id:"buy",label:"خرید",icon:"📦"},
+  {id:"inventory",label:"انبار",icon:"🏪"},
+  {id:"products",label:"محصولات",icon:"⚙️"},
+  {id:"debtors",label:"بدهکاران",icon:"👥"},
+  {id:"analysis",label:"آنالیز",icon:"📈"},
+  {id:"alerts",label:"هشدار",icon:"🔔"},
+  {id:"settings",label:"تنظیمات",icon:"🔐"},
+];
+const ICONS_ALL=["🚬","🔴","🐪","🤠","🌿","🦅","⚫","🥤","🧃","🍵","☕","🧋","🥛","💨","🔥","🔦","🍹","🌊","❄️","⭐","🎁","🧴","🪔","🫖"];
+
+const initProducts=[
+  {id:1,name:"وینستون قرمز",category:"cigarette",brand:"winston",icon:"🔴",stock:50,minStock:10,price:35000,active:true},
+  {id:2,name:"کمل آبی",category:"cigarette",brand:"camel",icon:"🐪",stock:30,minStock:8,price:38000,active:true},
+  {id:3,name:"مارلبورو گلد",category:"cigarette",brand:"marlboro",icon:"🤠",stock:5,minStock:10,price:42000,active:true},
+  {id:4,name:"دلستر هلو",category:"drink",brand:null,icon:"🥤",stock:24,minStock:6,price:18000,active:true},
+  {id:5,name:"چای تازه",category:"drink",brand:null,icon:"🍵",stock:100,minStock:20,price:5000,active:true},
+  {id:6,name:"تنباکو دو سیب",category:"tobacco",brand:null,icon:"🌿",stock:15,minStock:5,price:85000,active:true},
+  {id:7,name:"زغال قالبی",category:"coal",brand:null,icon:"🔥",stock:8,minStock:10,price:25000,active:true},
+  {id:8,name:"فندک بیک",category:"lighter",brand:null,icon:"🔦",stock:20,minStock:5,price:12000,active:true},
+];
+const initDebtors=[
+  {id:1,name:"علی محمدی",phone:"09123456789",totalDebt:450000,settled:false,date:"1403/03/01",note:"خرید سیگار"},
+  {id:2,name:"رضا کریمی",phone:"09187654321",totalDebt:0,settled:true,date:"1403/02/15",note:"تسویه شد"},
+];
+
+function generateSales(){
+  const sales=[];const now=new Date();
+  for(let d=29;d>=0;d--){
+    const date=new Date(now);date.setDate(date.getDate()-d);
+    const dateStr=date.toLocaleDateString("fa-IR");
+    const count=Math.floor(Math.random()*15)+3;
+    for(let i=0;i<count;i++){
+      const hour=Math.floor(Math.random()*16)+8;
+      const pid=Math.floor(Math.random()*initProducts.length);
+      const qty=Math.floor(Math.random()*5)+1;
+      sales.push({id:sales.length+1,productId:initProducts[pid].id,productName:initProducts[pid].name,
+        category:initProducts[pid].category,icon:initProducts[pid].icon,qty,price:initProducts[pid].price,
+        total:initProducts[pid].price*qty,date:dateStr,hour,
+        timestamp:new Date(date.getFullYear(),date.getMonth(),date.getDate(),hour,Math.floor(Math.random()*60)).getTime()});
+    }
+  }
+  return sales;
+}
+
+const fp=n=>Number(n).toLocaleString("fa-IR")+" ت";
+const fn=n=>String(n).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[d]);
+
+// ===================== UI PRIMITIVES =====================
+function Card({children,style={}}){
+  return <div style={{background:"#fff",borderRadius:16,boxShadow:"0 2px 12px rgba(220,38,38,.08)",padding:18,...style}}>{children}</div>;
+}
+function Modal({open,onClose,title,children}){
+  if(!open)return null;
+  return(
+    <div onClick={e=>{if(e.target===e.currentTarget)onClose();}}
+      style={{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:10}}>
+      <div style={{background:"#fff",borderRadius:20,padding:22,width:"100%",maxWidth:420,maxHeight:"90vh",overflowY:"auto",boxShadow:"0 8px 40px rgba(220,38,38,.2)"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:18}}>
+          <h3 style={{color:"#DC2626",fontSize:17,margin:0}}>{title}</h3>
+          <button onClick={onClose} style={{background:"none",border:"none",fontSize:24,cursor:"pointer",color:"#aaa",lineHeight:1}}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+function Inp({label,...p}){
+  return(
+    <div style={{marginBottom:13}}>
+      {label&&<label style={{display:"block",fontSize:13,color:"#555",marginBottom:4,fontWeight:600}}>{label}</label>}
+      <input {...p} style={{width:"100%",padding:"10px 12px",border:"1.5px solid #e5e7eb",borderRadius:10,fontSize:14,outline:"none",...p.style}}/>
+    </div>
+  );
+}
+function Sel({label,options,...p}){
+  return(
+    <div style={{marginBottom:13}}>
+      {label&&<label style={{display:"block",fontSize:13,color:"#555",marginBottom:4,fontWeight:600}}>{label}</label>}
+      <select {...p} style={{width:"100%",padding:"10px 12px",border:"1.5px solid #e5e7eb",borderRadius:10,fontSize:14,outline:"none"}}>
+        {options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
+  );
+}
+function Btn({children,variant="primary",style={},...p}){
+  const s={
+    primary:{background:"#DC2626",color:"#fff",border:"none"},
+    secondary:{background:"#f3f4f6",color:"#374151",border:"none"},
+    danger:{background:"#fee2e2",color:"#DC2626",border:"1.5px solid #fca5a5"},
+    success:{background:"#dcfce7",color:"#15803d",border:"1.5px solid #86efac"},
+    ghost:{background:"none",color:"#DC2626",border:"1.5px solid #DC2626"},
+  };
+  return <button {...p} style={{...s[variant],borderRadius:10,padding:"9px 16px",fontSize:14,fontWeight:600,cursor:"pointer",...style}}>{children}</button>;
+}
+function Badge({children,color="#DC2626"}){
+  return <span style={{background:color,color:"#fff",borderRadius:12,padding:"2px 9px",fontSize:12,fontWeight:700}}>{children}</span>;
+}
+
+// ===================== LOCK SCREEN =====================
+function LockScreen({onUnlock,isSetup}){
+  const [pin,setPin]=useState("");
+  const [confirm,setConfirm]=useState("");
+  const [step,setStep]=useState(isSetup?"set":"enter"); // set | confirm | enter
+  const [err,setErr]=useState("");
+  const [shake,setShake]=useState(false);
+
+  const savedPin=loadPin();
+
+  const doShake=()=>{ setShake(true); setTimeout(()=>setShake(false),500); };
+
+  const pressNum=n=>{
+    if(step==="set"){
+      const np=pin+n; setPin(np);
+      if(np.length===4){ setStep("confirm"); setPin(""); setConfirm(np); setErr(""); }
+    } else if(step==="confirm"){
+      const np=pin+n; setPin(np);
+      if(np.length===4){
+        if(np===confirm){ savePin(np); saveSession(); onUnlock(); }
+        else{ setErr("رمز تکرار شده مطابقت ندارد"); setPin(""); doShake(); setTimeout(()=>{setStep("set");setConfirm("");setErr("");},1200); }
+      }
+    } else {
+      const np=pin+n; setPin(np);
+      if(np.length===4){
+        if(np===savedPin){ saveSession(); onUnlock(); }
+        else{ setErr("رمز اشتباه است"); setPin(""); doShake(); setTimeout(()=>setErr(""),1400); }
+      }
+    }
+  };
+  const del=()=>{ if(step==="set"||step==="enter") setPin(p=>p.slice(0,-1)); };
+
+  const curPin = step==="enter"||step==="set" ? pin : pin;
+  const title = step==="set"?"رمز ۴ رقمی بسازید":step==="confirm"?"دوباره وارد کنید":"رمز عبور";
+  const sub = step==="set"?"یک رمز ۴ رقمی انتخاب کنید":step==="confirm"?"رمز را تأیید کنید":"برای ورود رمز را وارد کنید";
+
+  return(
+    <div className="lock-screen">
+      <div className="lock-box" style={{transform:shake?"translateX(-8px)":"none",transition:"transform .1s"}}>
+        <div style={{fontSize:48,marginBottom:8}}>🔐</div>
+        <div style={{fontSize:22,fontWeight:800,color:"#111",marginBottom:4}}>{title}</div>
+        <div style={{fontSize:13,color:"#888",marginBottom:4}}>{sub}</div>
+        {err&&<div style={{color:"#DC2626",fontSize:13,fontWeight:600,marginBottom:4}}>{err}</div>}
+        <div className="pin-dots">
+          {[0,1,2,3].map(i=>(
+            <div key={i} className={`pin-dot${curPin.length>i?" filled":""}`}/>
+          ))}
+        </div>
+        <div className="pin-pad">
+          {[1,2,3,4,5,6,7,8,9].map(n=>(
+            <button key={n} className="pin-btn" onClick={()=>pressNum(String(n))}>{n}</button>
+          ))}
+          <div/>
+          <button className="pin-btn" onClick={()=>pressNum("0")}>0</button>
+          <button className="pin-btn pin-del" onClick={del}>⌫</button>
+        </div>
+        {step==="set"&&<div style={{fontSize:11,color:"#aaa",marginTop:14}}>این رمز در حافظه گوشی شما ذخیره می‌شود</div>}
+      </div>
+    </div>
+  );
+}
+
+// ===================== SETTINGS =====================
+function Settings({onLock}){
+  const [modal,setModal]=useState(false);
+  const [oldPin,setOldPin]=useState("");
+  const [newPin,setNewPin]=useState("");
+  const [conf,setConf]=useState("");
+  const [msg,setMsg]=useState("");
+  const [msgType,setMsgType]=useState("ok");
+
+  const changePin=()=>{
+    const saved=loadPin();
+    if(oldPin!==saved){setMsg("رمز فعلی اشتباه است");setMsgType("err");return;}
+    if(newPin.length!==4||!/^\d+$/.test(newPin)){setMsg("رمز جدید باید ۴ رقم باشد");setMsgType("err");return;}
+    if(newPin!==conf){setMsg("رمزهای جدید مطابقت ندارند");setMsgType("err");return;}
+    savePin(newPin);
+    setMsg("✅ رمز با موفقیت تغییر کرد");setMsgType("ok");
+    setOldPin("");setNewPin("");setConf("");
+    setTimeout(()=>{setModal(false);setMsg("");},1500);
+  };
+
+  const handleLock=()=>{ clearSession(); onLock(); };
+
+  return(
+    <div>
+      <h2 style={{color:"#DC2626",marginBottom:20}}>🔐 تنظیمات امنیتی</h2>
+      <div style={{display:"grid",gap:14,maxWidth:400}}>
+        <Card>
+          <div style={{fontWeight:700,color:"#111",marginBottom:6}}>🔒 قفل اپلیکیشن</div>
+          <div style={{fontSize:13,color:"#888",marginBottom:14}}>اپ با رمز ۴ رقمی محافظت می‌شود. جلسه فعلی تا ۳۰ دقیقه بدون رمز باز می‌ماند.</div>
+          <Btn style={{width:"100%"}} onClick={handleLock}>🔐 قفل کردن الان</Btn>
+        </Card>
+        <Card>
+          <div style={{fontWeight:700,color:"#111",marginBottom:6}}>🔑 تغییر رمز عبور</div>
+          <div style={{fontSize:13,color:"#888",marginBottom:14}}>رمز فعلی خود را تغییر دهید.</div>
+          <Btn variant="ghost" style={{width:"100%"}} onClick={()=>setModal(true)}>تغییر رمز</Btn>
+        </Card>
+        <Card style={{borderRight:"4px solid #16a34a",background:"#f0fdf4"}}>
+          <div style={{fontWeight:700,color:"#15803d",marginBottom:6}}>💾 ذخیره‌سازی خودکار</div>
+          <div style={{fontSize:13,color:"#555"}}>تمام اطلاعات شما (محصولات، فروش، بدهکاران) به صورت خودکار در حافظه این گوشی ذخیره می‌شود و بعد از بستن مرورگر هم باقی می‌مانند.</div>
+        </Card>
+      </div>
+      <Modal open={modal} onClose={()=>{setModal(false);setMsg("");}} title="تغییر رمز عبور">
+        <Inp label="رمز فعلی" type="password" inputMode="numeric" maxLength="4" value={oldPin} onChange={e=>setOldPin(e.target.value)}/>
+        <Inp label="رمز جدید (۴ رقم)" type="password" inputMode="numeric" maxLength="4" value={newPin} onChange={e=>setNewPin(e.target.value)}/>
+        <Inp label="تکرار رمز جدید" type="password" inputMode="numeric" maxLength="4" value={conf} onChange={e=>setConf(e.target.value)}/>
+        {msg&&<div style={{color:msgType==="ok"?"#16a34a":"#DC2626",fontSize:13,fontWeight:600,marginBottom:10,textAlign:"center"}}>{msg}</div>}
+        <Btn style={{width:"100%"}} onClick={changePin}>✅ ذخیره رمز جدید</Btn>
+      </Modal>
+    </div>
+  );
+}
+
+// ===================== DASHBOARD =====================
+function Dashboard({products,sales,debtors}){
+  const today=new Date().toLocaleDateString("fa-IR");
+  const ts=sales.filter(s=>s.date===today);
+  const rev=ts.reduce((a,s)=>a+s.total,0);
+  const debt=debtors.filter(d=>!d.settled).reduce((a,d)=>a+d.totalDebt,0);
+  const low=products.filter(p=>p.active&&p.stock<=p.minStock);
+  const recent=[...sales].sort((a,b)=>b.timestamp-a.timestamp).slice(0,8);
+  return(
+    <div>
+      <h2 style={{color:"#DC2626",marginBottom:18}}>📊 داشبورد</h2>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:12,marginBottom:20}}>
+        {[
+          {label:"فروش امروز",value:fp(rev),icon:"💰",c:"#DC2626"},
+          {label:"تعداد امروز",value:fn(ts.length)+" فقره",icon:"🧾",c:"#2563eb"},
+          {label:"موجودی کم",value:fn(low.length)+" کالا",icon:"⚠️",c:"#d97706"},
+          {label:"بدهی کل",value:fp(debt),icon:"👥",c:"#7c3aed"},
+        ].map(c=>(
+          <Card key={c.label} style={{borderTop:`4px solid ${c.c}`,padding:14}}>
+            <div style={{fontSize:24,marginBottom:6}}>{c.icon}</div>
+            <div style={{fontSize:18,fontWeight:800,color:c.c}}>{c.value}</div>
+            <div style={{fontSize:11,color:"#888",marginTop:3}}>{c.label}</div>
+          </Card>
+        ))}
+      </div>
+      {low.length>0&&(
+        <Card style={{borderRight:"4px solid #f59e0b",background:"#fffbeb",marginBottom:16}}>
+          <div style={{fontWeight:700,color:"#92400e",marginBottom:8}}>⚠️ هشدار موجودی کم</div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:7}}>
+            {low.map(p=>(
+              <span key={p.id} style={{background:"#fef3c7",border:"1px solid #fbbf24",borderRadius:8,padding:"3px 10px",fontSize:12,color:"#92400e"}}>
+                {p.icon} {p.name} — {fn(p.stock)} عدد
+              </span>
+            ))}
+          </div>
+        </Card>
+      )}
+      <Card>
+        <div style={{fontWeight:700,color:"#DC2626",marginBottom:12}}>🕐 آخرین فروش‌ها</div>
+        <div style={{overflowX:"auto"}}>
+          <table>
+            <thead><tr>{["کالا","تعداد","مبلغ","تاریخ","ساعت"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {recent.map(s=>(
+                <tr key={s.id}>
+                  <td>{s.icon} {s.productName}</td>
+                  <td>{fn(s.qty)}</td>
+                  <td style={{color:"#DC2626",fontWeight:600}}>{fp(s.total)}</td>
+                  <td style={{color:"#888"}}>{s.date}</td>
+                  <td style={{color:"#888"}}>{fn(s.hour)}:۰۰</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ===================== SELL =====================
+function Sell({products,setProducts,setSales}){
+  const [cart,setCart]=useState([]);
+  const [search,setSearch]=useState("");
+  const [cat,setCat]=useState("all");
+  const filtered=products.filter(p=>p.active&&(cat==="all"||p.category===cat)&&(search===""||p.name.includes(search)));
+  const addToCart=p=>{setCart(prev=>{const ex=prev.find(c=>c.id===p.id);if(ex)return prev.map(c=>c.id===p.id?{...c,qty:c.qty+1}:c);return[...prev,{...p,qty:1}];});};
+  const chg=(id,d)=>setCart(prev=>prev.map(c=>c.id===id?{...c,qty:Math.max(1,c.qty+d)}:c));
+  const rm=id=>setCart(prev=>prev.filter(c=>c.id!==id));
+  const total=cart.reduce((a,c)=>a+c.price*c.qty,0);
+  const confirmSale=()=>{
+    if(!cart.length)return;
+    const now=new Date();const dateStr=now.toLocaleDateString("fa-IR");const hour=now.getHours();
+    const ns=cart.map((c,i)=>({id:Date.now()+i,productId:c.id,productName:c.name,category:c.category,icon:c.icon,qty:c.qty,price:c.price,total:c.price*c.qty,date:dateStr,hour,timestamp:now.getTime()}));
+    setSales(prev=>[...ns,...prev]);
+    setProducts(prev=>prev.map(p=>{const it=cart.find(c=>c.id===p.id);return it?{...p,stock:p.stock-it.qty}:p;}));
+    setCart([]);alert("✅ فروش ثبت شد!");
+  };
+  return(
+    <div>
+      <h2 style={{color:"#DC2626",marginBottom:14}}>💰 ثبت فروش</h2>
+      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="جستجو..." style={{width:"100%",padding:"9px 12px",border:"1.5px solid #e5e7eb",borderRadius:10,fontSize:14,marginBottom:10}}/>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:14}}>
+        <Btn variant={cat==="all"?"primary":"secondary"} style={{padding:"6px 12px",fontSize:12}} onClick={()=>setCat("all")}>همه</Btn>
+        {PRODUCT_CATEGORIES.map(c=><Btn key={c.id} variant={cat===c.id?"primary":"secondary"} style={{padding:"6px 10px",fontSize:12}} onClick={()=>setCat(c.id)}>{c.icon} {c.label}</Btn>)}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(130px,1fr))",gap:10,marginBottom:20}}>
+        {filtered.map(p=>(
+          <div key={p.id} onClick={()=>addToCart(p)} style={{background:"#fff",borderRadius:14,boxShadow:"0 2px 8px rgba(220,38,38,.08)",padding:12,cursor:"pointer",border:p.stock<=p.minStock?"2px solid #f59e0b":"2px solid transparent",textAlign:"center"}}>
+            <div style={{fontSize:28,marginBottom:4}}>{p.icon}</div>
+            <div style={{fontWeight:700,fontSize:12,marginBottom:3}}>{p.name}</div>
+            <div style={{color:"#DC2626",fontWeight:700,fontSize:14}}>{fp(p.price)}</div>
+            <div style={{color:p.stock<=p.minStock?"#d97706":"#aaa",fontSize:11,marginTop:2}}>موجودی: {fn(p.stock)}</div>
+          </div>
+        ))}
+      </div>
+      {cart.length>0&&(
+        <Card style={{position:"sticky",bottom:70}}>
+          <div style={{fontWeight:700,color:"#DC2626",fontSize:15,marginBottom:12}}>🛒 سبد فروش</div>
+          {cart.map(c=>(
+            <div key={c.id} style={{borderBottom:"1px solid #f3f4f6",paddingBottom:10,marginBottom:10}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+                <span style={{fontSize:18}}>{c.icon}</span>
+                <span style={{fontWeight:600,fontSize:13,flex:1}}>{c.name}</span>
+                <button onClick={()=>rm(c.id)} style={{background:"none",border:"none",color:"#ccc",cursor:"pointer",fontSize:20}}>×</button>
+              </div>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+                <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  <Btn variant="ghost" style={{padding:"2px 10px"}} onClick={()=>chg(c.id,-1)}>−</Btn>
+                  <span style={{fontWeight:700}}>{fn(c.qty)}</span>
+                  <Btn variant="ghost" style={{padding:"2px 10px"}} onClick={()=>chg(c.id,1)}>+</Btn>
+                </div>
+                <span style={{color:"#DC2626",fontWeight:700}}>{fp(c.price*c.qty)}</span>
+              </div>
+            </div>
+          ))}
+          <div style={{display:"flex",justifyContent:"space-between",fontWeight:800,fontSize:16,margin:"12px 0"}}>
+            <span>جمع کل</span><span style={{color:"#DC2626"}}>{fp(total)}</span>
+          </div>
+          <Btn style={{width:"100%"}} onClick={confirmSale}>✅ ثبت فروش</Btn>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ===================== BUY =====================
+function Buy({products,setProducts}){
+  const [form,setForm]=useState({productId:"",qty:1,pricePerUnit:"",supplier:"",note:""});
+  const [log,setLog]=useState([]);
+  const handleBuy=()=>{
+    if(!form.productId||!form.qty)return;
+    const p=products.find(pr=>pr.id===Number(form.productId));if(!p)return;
+    setProducts(prev=>prev.map(pr=>pr.id===p.id?{...pr,stock:pr.stock+Number(form.qty)}:pr));
+    setLog(prev=>[{id:Date.now(),productName:p.name,icon:p.icon,qty:Number(form.qty),
+      pricePerUnit:Number(form.pricePerUnit)||p.price,total:(Number(form.pricePerUnit)||p.price)*Number(form.qty),
+      supplier:form.supplier,note:form.note,date:new Date().toLocaleDateString("fa-IR")},...prev]);
+    setForm({productId:"",qty:1,pricePerUnit:"",supplier:"",note:""});
+    alert("✅ ورود کالا ثبت شد!");
+  };
+  return(
+    <div>
+      <h2 style={{color:"#DC2626",marginBottom:16}}>📦 خرید / ورود کالا</h2>
+      <Card style={{marginBottom:16}}>
+        <div style={{fontWeight:700,color:"#DC2626",marginBottom:14}}>ثبت ورود کالا</div>
+        <Sel label="محصول" value={form.productId} onChange={e=>setForm(f=>({...f,productId:e.target.value}))}
+          options={[{value:"",label:"انتخاب کنید..."},...products.map(p=>({value:p.id,label:`${p.icon} ${p.name}`}))]}/>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+          <Inp label="تعداد" type="number" min="1" value={form.qty} onChange={e=>setForm(f=>({...f,qty:e.target.value}))}/>
+          <Inp label="قیمت واحد" type="number" value={form.pricePerUnit} onChange={e=>setForm(f=>({...f,pricePerUnit:e.target.value}))} placeholder="اختیاری"/>
+        </div>
+        <Inp label="تأمین‌کننده" value={form.supplier} onChange={e=>setForm(f=>({...f,supplier:e.target.value}))} placeholder="اختیاری"/>
+        <Inp label="توضیحات" value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))} placeholder="اختیاری"/>
+        <Btn style={{width:"100%"}} onClick={handleBuy}>📦 ثبت ورود کالا</Btn>
+      </Card>
+      <Card>
+        <div style={{fontWeight:700,color:"#DC2626",marginBottom:12}}>تاریخچه ورود کالا</div>
+        {log.length===0&&<div style={{color:"#aaa",textAlign:"center",padding:"24px 0"}}>تاریخچه‌ای ثبت نشده</div>}
+        {log.map(l=>(
+          <div key={l.id} style={{borderBottom:"1px solid #f3f4f6",paddingBottom:10,marginBottom:10}}>
+            <div style={{fontWeight:600}}>{l.icon} {l.productName}</div>
+            <div style={{display:"flex",gap:12,marginTop:3,fontSize:12,color:"#666"}}>
+              <span>تعداد: {fn(l.qty)}</span><span>جمع: {fp(l.total)}</span><span>{l.date}</span>
+            </div>
+            {l.supplier&&<div style={{fontSize:11,color:"#aaa",marginTop:2}}>تأمین: {l.supplier}</div>}
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+// ===================== INVENTORY =====================
+function Inventory({products,setProducts}){
+  const [cat,setCat]=useState("all");
+  const [editId,setEditId]=useState(null);
+  const [editStock,setEditStock]=useState("");
+  const filtered=products.filter(p=>cat==="all"||p.category===cat);
+  const save=id=>{setProducts(prev=>prev.map(p=>p.id===id?{...p,stock:Number(editStock)}:p));setEditId(null);};
+  return(
+    <div>
+      <h2 style={{color:"#DC2626",marginBottom:14}}>🏪 انبار گردانی</h2>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:14}}>
+        <Btn variant={cat==="all"?"primary":"secondary"} style={{padding:"6px 12px",fontSize:12}} onClick={()=>setCat("all")}>همه</Btn>
+        {PRODUCT_CATEGORIES.map(c=><Btn key={c.id} variant={cat===c.id?"primary":"secondary"} style={{padding:"6px 10px",fontSize:12}} onClick={()=>setCat(c.id)}>{c.icon} {c.label}</Btn>)}
+      </div>
+      <Card>
+        <div style={{overflowX:"auto"}}>
+          <table>
+            <thead><tr>{["کالا","موجودی","حداقل","وضعیت","ویرایش"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {filtered.map(p=>{
+                const low=p.stock<=p.minStock;
+                return(
+                  <tr key={p.id} style={{background:low?"#fffbeb":"#fff"}}>
+                    <td style={{fontWeight:600}}>{p.icon} {p.name}</td>
+                    <td>
+                      {editId===p.id
+                        ?<div style={{display:"flex",gap:5,alignItems:"center"}}>
+                            <input value={editStock} onChange={e=>setEditStock(e.target.value)} type="number" style={{width:65,padding:"3px 7px",border:"1.5px solid #DC2626",borderRadius:8}}/>
+                            <Btn variant="success" style={{padding:"3px 8px"}} onClick={()=>save(p.id)}>✓</Btn>
+                            <Btn variant="secondary" style={{padding:"3px 8px"}} onClick={()=>setEditId(null)}>✗</Btn>
+                          </div>
+                        :<span style={{color:low?"#d97706":"#111",fontWeight:low?700:400}}>{fn(p.stock)}</span>
+                      }
+                    </td>
+                    <td style={{color:"#888"}}>{fn(p.minStock)}</td>
+                    <td>{low?<Badge color="#d97706">⚠️ کم</Badge>:<Badge color="#16a34a">✅</Badge>}</td>
+                    <td><Btn variant="ghost" style={{padding:"3px 10px",fontSize:12}} onClick={()=>{setEditId(p.id);setEditStock(String(p.stock));}}>✏️</Btn></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ===================== PRODUCTS =====================
+function Products({products,setProducts}){
+  const [modal,setModal]=useState(false);
+  const [form,setForm]=useState({name:"",category:"cigarette",brand:"",icon:"🔴",stock:0,minStock:5,price:0});
+  const add=()=>{
+    if(!form.name)return;
+    setProducts(prev=>[...prev,{...form,id:Date.now(),active:true,stock:Number(form.stock),minStock:Number(form.minStock),price:Number(form.price)}]);
+    setModal(false);setForm({name:"",category:"cigarette",brand:"",icon:"🔴",stock:0,minStock:5,price:0});
+  };
+  const toggle=id=>setProducts(prev=>prev.map(p=>p.id===id?{...p,active:!p.active}:p));
+  const del=id=>{if(confirm("حذف شود؟"))setProducts(prev=>prev.filter(p=>p.id!==id));};
+  return(
+    <div>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+        <h2 style={{color:"#DC2626",margin:0}}>⚙️ محصولات</h2>
+        <Btn onClick={()=>setModal(true)}>+ افزودن</Btn>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:12}}>
+        {products.map(p=>(
+          <Card key={p.id} style={{opacity:p.active?1:.6,border:p.active?"2px solid transparent":"2px dashed #e5e7eb"}}>
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
+              <span style={{fontSize:28}}>{p.icon}</span>
+              <div><div style={{fontWeight:700,fontSize:13}}>{p.name}</div><div style={{fontSize:11,color:"#888"}}>{PRODUCT_CATEGORIES.find(c=>c.id===p.category)?.label}</div></div>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7,marginBottom:12,fontSize:12}}>
+              <div style={{background:"#fef2f2",borderRadius:8,padding:"6px 8px"}}><div style={{color:"#888"}}>موجودی</div><div style={{fontWeight:700,color:"#DC2626"}}>{fn(p.stock)}</div></div>
+              <div style={{background:"#f0fdf4",borderRadius:8,padding:"6px 8px"}}><div style={{color:"#888"}}>قیمت</div><div style={{fontWeight:700,color:"#16a34a"}}>{fp(p.price)}</div></div>
+            </div>
+            <div style={{display:"flex",gap:6}}>
+              <Btn variant={p.active?"danger":"success"} style={{flex:1,padding:"6px"}} onClick={()=>toggle(p.id)}>{p.active?"غیرفعال":"فعال"}</Btn>
+              <Btn variant="danger" style={{padding:"6px 10px"}} onClick={()=>del(p.id)}>🗑️</Btn>
+            </div>
+          </Card>
+        ))}
+      </div>
+      <Modal open={modal} onClose={()=>setModal(false)} title="افزودن محصول">
+        <Inp label="نام محصول" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}/>
+        <Sel label="دسته‌بندی" value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value}))}
+          options={PRODUCT_CATEGORIES.map(c=>({value:c.id,label:`${c.icon} ${c.label}`}))}/>
+        {form.category==="cigarette"&&<Sel label="برند" value={form.brand} onChange={e=>setForm(f=>({...f,brand:e.target.value}))}
+          options={[{value:"",label:"سایر"},...CIGARETTE_BRANDS.map(b=>({value:b.id,label:`${b.icon} ${b.name}`}))]}/>}
+        <div style={{marginBottom:13}}>
+          <label style={{display:"block",fontSize:13,color:"#555",marginBottom:5,fontWeight:600}}>آیکون</label>
+          <div style={{display:"flex",flexWrap:"wrap",gap:7}}>
+            {ICONS_ALL.map(ic=><button key={ic} onClick={()=>setForm(f=>({...f,icon:ic}))}
+              style={{fontSize:20,padding:"4px 7px",border:form.icon===ic?"2.5px solid #DC2626":"1.5px solid #e5e7eb",borderRadius:8,background:"#fff",cursor:"pointer"}}>{ic}</button>)}
+          </div>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+          <Inp label="موجودی" type="number" value={form.stock} onChange={e=>setForm(f=>({...f,stock:e.target.value}))}/>
+          <Inp label="حداقل" type="number" value={form.minStock} onChange={e=>setForm(f=>({...f,minStock:e.target.value}))}/>
+          <Inp label="قیمت" type="number" value={form.price} onChange={e=>setForm(f=>({...f,price:e.target.value}))}/>
+        </div>
+        <Btn style={{width:"100%"}} onClick={add}>➕ افزودن</Btn>
+      </Modal>
+    </div>
+  );
+}
+
+// ===================== DEBTORS =====================
+function Debtors({debtors,setDebtors}){
+  const [modal,setModal]=useState(false);
+  const [payModal,setPayModal]=useState(null);
+  const [payAmt,setPayAmt]=useState("");
+  const [form,setForm]=useState({name:"",phone:"",totalDebt:"",note:""});
+  const add=()=>{
+    if(!form.name||!form.totalDebt)return;
+    setDebtors(prev=>[...prev,{id:Date.now(),name:form.name,phone:form.phone,totalDebt:Number(form.totalDebt),settled:false,date:new Date().toLocaleDateString("fa-IR"),note:form.note}]);
+    setModal(false);setForm({name:"",phone:"",totalDebt:"",note:""});
+  };
+  const settle=id=>{
+    const amt=Number(payAmt);
+    setDebtors(prev=>prev.map(d=>{if(d.id!==id)return d;const nd=Math.max(0,d.totalDebt-amt);return{...d,totalDebt:nd,settled:nd===0};}));
+    setPayModal(null);setPayAmt("");
+  };
+  const del=id=>{if(confirm("حذف شود؟"))setDebtors(prev=>prev.filter(d=>d.id!==id));};
+  const active=debtors.filter(d=>!d.settled);
+  const settled=debtors.filter(d=>d.settled);
+  return(
+    <div>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+        <h2 style={{color:"#DC2626",margin:0}}>👥 بدهکاران</h2>
+        <Btn onClick={()=>setModal(true)}>+ افزودن</Btn>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(240px,1fr))",gap:12,marginBottom:20}}>
+        {active.map(d=>(
+          <Card key={d.id} style={{borderRight:"4px solid #DC2626"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"start",marginBottom:8}}>
+              <div>
+                <div style={{fontWeight:700,fontSize:14}}>👤 {d.name}</div>
+                {d.phone&&<div style={{fontSize:12,color:"#888",marginTop:2}}>📱 {d.phone}</div>}
+                <div style={{fontSize:11,color:"#aaa",marginTop:2}}>{d.date}</div>
+              </div>
+              <button onClick={()=>del(d.id)} style={{background:"none",border:"none",color:"#ddd",cursor:"pointer",fontSize:18}}>🗑️</button>
+            </div>
+            <div style={{background:"#fef2f2",borderRadius:10,padding:"9px 12px",marginBottom:10}}>
+              <div style={{fontSize:11,color:"#888"}}>بدهی</div>
+              <div style={{fontWeight:800,fontSize:18,color:"#DC2626"}}>{fp(d.totalDebt)}</div>
+            </div>
+            {d.note&&<div style={{fontSize:12,color:"#888",marginBottom:10}}>📝 {d.note}</div>}
+            <Btn style={{width:"100%"}} onClick={()=>setPayModal(d.id)}>💵 ثبت پرداخت</Btn>
+          </Card>
+        ))}
+      </div>
+      {settled.length>0&&(
+        <div>
+          <div style={{fontWeight:700,color:"#16a34a",marginBottom:10}}>✅ تسویه شده‌ها</div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(180px,1fr))",gap:8}}>
+            {settled.map(d=>(
+              <Card key={d.id} style={{borderRight:"4px solid #16a34a",opacity:.7,padding:12}}>
+                <div style={{fontWeight:600}}>👤 {d.name}</div>
+                <div style={{fontSize:11,color:"#aaa"}}>{d.date}</div>
+                <Badge color="#16a34a">تسویه شد</Badge>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+      <Modal open={modal} onClose={()=>setModal(false)} title="افزودن بدهکار">
+        <Inp label="نام" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}/>
+        <Inp label="شماره تلفن" value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value}))}/>
+        <Inp label="مبلغ بدهی (تومان)" type="number" value={form.totalDebt} onChange={e=>setForm(f=>({...f,totalDebt:e.target.value}))}/>
+        <Inp label="توضیحات" value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))}/>
+        <Btn style={{width:"100%"}} onClick={add}>➕ افزودن</Btn>
+      </Modal>
+      <Modal open={!!payModal} onClose={()=>setPayModal(null)} title="ثبت پرداخت">
+        <Inp label="مبلغ پرداختی (تومان)" type="number" value={payAmt} onChange={e=>setPayAmt(e.target.value)}/>
+        <Btn style={{width:"100%"}} onClick={()=>settle(payModal)}>✅ تأیید</Btn>
+      </Modal>
+    </div>
+  );
+}
+
+// ===================== ANALYSIS =====================
+function Analysis({sales}){
+  const [tab,setTab]=useState("daily");
+  const today=new Date();
+  const getDailyData=()=>{const map={};for(let i=6;i>=0;i--){const d=new Date(today);d.setDate(d.getDate()-i);const k=d.toLocaleDateString("fa-IR");map[k]={date:k,revenue:0,count:0};}sales.forEach(s=>{if(map[s.date]){map[s.date].revenue+=s.total;map[s.date].count+=s.qty;}});return Object.values(map);};
+  const getMonthlyData=()=>{const map={};for(let i=29;i>=0;i--){const d=new Date(today);d.setDate(d.getDate()-i);const k=d.toLocaleDateString("fa-IR");map[k]={date:k,revenue:0,count:0};}sales.forEach(s=>{if(map[s.date]){map[s.date].revenue+=s.total;map[s.date].count+=s.qty;}});return Object.values(map);};
+  const getHourlyData=()=>{const map={};for(let h=0;h<24;h++)map[h]={hour:h,count:0,revenue:0};const rs=sales.filter(s=>(today-new Date(s.timestamp))/(1000*60*60*24)<=7);rs.forEach(s=>{map[s.hour].count+=s.qty;map[s.hour].revenue+=s.total;});return Object.values(map);};
+  const getByCat=()=>{const map={};PRODUCT_CATEGORIES.forEach(c=>{map[c.id]={label:c.label,icon:c.icon,count:0,revenue:0};});sales.forEach(s=>{if(map[s.category]){map[s.category].count+=s.qty;map[s.category].revenue+=s.total;}});return Object.values(map).sort((a,b)=>b.revenue-a.revenue);};
+  const daily=getDailyData();const monthly=getMonthlyData();const hourly=getHourlyData();const bycat=getByCat();
+  const data=tab==="daily"?daily:tab==="monthly"?monthly:hourly;
+  const maxR=Math.max(...data.map(d=>d.revenue),1);
+  const renderBars=()=>(
+    <div style={{display:"flex",alignItems:"flex-end",gap:3,height:130,overflowX:"auto",padding:"0 4px"}}>
+      {data.map((d,i)=>{const val=d.revenue||0;const h=Math.max(2,(val/maxR)*110);return(
+        <div key={i} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,flex:"0 0 auto",minWidth:tab==="hourly"?26:tab==="monthly"?16:44}}>
+          <div style={{fontSize:9,color:"#DC2626",fontWeight:600}}>{val>0?fn(Math.round(val/1000))+"k":""}</div>
+          <div style={{width:tab==="hourly"?18:tab==="monthly"?10:36,background:"#DC2626",borderRadius:"3px 3px 0 0",height:h}}/>
+          <div style={{fontSize:8,color:"#888",textAlign:"center"}}>{tab==="hourly"?fn(d.hour):String(d.date).slice(-5)}</div>
+        </div>
+      );})}
+    </div>
+  );
+  return(
+    <div>
+      <h2 style={{color:"#DC2626",marginBottom:16}}>📈 آنالیز فروش</h2>
+      <div style={{display:"flex",gap:7,marginBottom:16,flexWrap:"wrap"}}>
+        {[{id:"daily",label:"هفتگی"},{id:"monthly",label:"ماهیانه"},{id:"hourly",label:"ساعتی"},{id:"category",label:"دسته‌بندی"}].map(t=>(
+          <Btn key={t.id} variant={tab===t.id?"primary":"secondary"} style={{padding:"7px 14px",fontSize:13}} onClick={()=>setTab(t.id)}>{t.label}</Btn>
+        ))}
+      </div>
+      {tab!=="category"&&<Card style={{marginBottom:16}}><div style={{fontWeight:700,color:"#DC2626",marginBottom:10}}>{tab==="daily"?"۷ روز اخیر":tab==="monthly"?"۳۰ روز اخیر":"ساعات فروش (۷ روز)"}</div>{renderBars()}</Card>}
+      {tab==="category"&&(
+        <Card style={{marginBottom:16}}>
+          <div style={{fontWeight:700,color:"#DC2626",marginBottom:14}}>فروش بر دسته‌بندی</div>
+          {bycat.map(c=>(
+            <div key={c.label} style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
+              <span style={{fontSize:20,width:28}}>{c.icon}</span>
+              <div style={{flex:1}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4,fontSize:13}}>
+                  <span style={{fontWeight:600}}>{c.label}</span><span style={{color:"#DC2626",fontWeight:700}}>{fp(c.revenue)}</span>
+                </div>
+                <div style={{background:"#f3f4f6",borderRadius:6,height:7,overflow:"hidden"}}>
+                  <div style={{background:"#DC2626",height:"100%",width:`${bycat[0].revenue?c.revenue/bycat[0].revenue*100:0}%`,borderRadius:6}}/>
+                </div>
+              </div>
+              <span style={{fontSize:12,color:"#888",minWidth:45}}>{fn(c.count)} عدد</span>
+            </div>
+          ))}
+        </Card>
+      )}
+      {tab==="hourly"&&(
+        <Card>
+          <div style={{fontWeight:700,color:"#DC2626",marginBottom:12}}>🏆 پرفروش‌ترین ساعات</div>
+          {[...hourly].sort((a,b)=>b.count-a.count).slice(0,5).map((h,i)=>(
+            <div key={h.hour} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
+              <span style={{background:"#DC2626",color:"#fff",borderRadius:7,width:22,height:22,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700}}>{fn(i+1)}</span>
+              <span style={{fontWeight:600,minWidth:40}}>{fn(h.hour)}:۰۰</span>
+              <div style={{flex:1,background:"#f3f4f6",borderRadius:5,height:7,overflow:"hidden"}}>
+                <div style={{background:"#DC2626",height:"100%",width:`${Math.max(...hourly.map(x=>x.count),1)?h.count/Math.max(...hourly.map(x=>x.count),1)*100:0}%`,borderRadius:5}}/>
+              </div>
+              <span style={{color:"#888",fontSize:12}}>{fn(h.count)} فروش</span>
+            </div>
+          ))}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ===================== ALERTS =====================
+function Alerts({products,setProducts}){
+  const [editId,setEditId]=useState(null);const [minVal,setMinVal]=useState("");
+  const save=id=>{setProducts(prev=>prev.map(p=>p.id===id?{...p,minStock:Number(minVal)}:p));setEditId(null);};
+  const low=products.filter(p=>p.active&&p.stock<=p.minStock);
+  return(
+    <div>
+      <h2 style={{color:"#DC2626",marginBottom:14}}>🔔 هشدار موجودی</h2>
+      {low.length>0&&(
+        <Card style={{borderRight:"4px solid #f59e0b",background:"#fffbeb",marginBottom:16}}>
+          <div style={{fontWeight:700,color:"#92400e",marginBottom:8}}>⚠️ {fn(low.length)} کالا نیاز به سفارش دارند</div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:7}}>
+            {low.map(p=>(
+              <div key={p.id} style={{background:"#fef3c7",border:"1.5px solid #fbbf24",borderRadius:10,padding:"7px 12px"}}>
+                <span style={{fontSize:16}}>{p.icon}</span> <strong>{p.name}</strong>
+                <div style={{fontSize:11,color:"#92400e",marginTop:2}}>موجودی: {fn(p.stock)} / حداقل: {fn(p.minStock)}</div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+      <Card>
+        <div style={{fontWeight:700,color:"#DC2626",marginBottom:12}}>تنظیم حداقل موجودی</div>
+        <div style={{overflowX:"auto"}}>
+          <table>
+            <thead><tr>{["کالا","موجودی","حداقل","وضعیت","عملیات"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {products.filter(p=>p.active).map(p=>{const lw=p.stock<=p.minStock;return(
+                <tr key={p.id}>
+                  <td style={{fontWeight:600}}>{p.icon} {p.name}</td>
+                  <td style={{color:lw?"#d97706":"#111",fontWeight:lw?700:400}}>{fn(p.stock)}</td>
+                  <td>{editId===p.id?<div style={{display:"flex",gap:5,alignItems:"center"}}><input value={minVal} onChange={e=>setMinVal(e.target.value)} type="number" style={{width:60,padding:"3px 6px",border:"1.5px solid #DC2626",borderRadius:7}}/><Btn variant="success" style={{padding:"3px 8px"}} onClick={()=>save(p.id)}>✓</Btn><Btn variant="secondary" style={{padding:"3px 8px"}} onClick={()=>setEditId(null)}>✗</Btn></div>:fn(p.minStock)}</td>
+                  <td>{lw?<Badge color="#d97706">⚠️ کم</Badge>:<Badge color="#16a34a">✅</Badge>}</td>
+                  <td><Btn variant="ghost" style={{padding:"3px 9px",fontSize:12}} onClick={()=>{setEditId(p.id);setMinVal(String(p.minStock));}}>✏️</Btn></td>
+                </tr>
+              );})}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ===================== SIDEBAR & BOTTOM NAV =====================
+function Sidebar({active,setActive,alerts,onLock}){
+  return(
+    <div className="sidebar">
+      <div style={{padding:"22px 14px 14px",borderBottom:"1px solid rgba(255,255,255,.15)",textAlign:"center"}}>
+        <div style={{fontSize:26}}>🏪</div>
+        <div style={{color:"#fff",fontWeight:800,fontSize:15,marginTop:5}}>فروشگاه من</div>
+        <div style={{color:"rgba(255,255,255,.6)",fontSize:10,marginTop:2}}>سیستم مدیریت</div>
+      </div>
+      <div style={{flex:1,overflowY:"auto",padding:"10px 7px"}}>
+        {TABS.map(t=>(
+          <button key={t.id} onClick={()=>setActive(t.id)}
+            style={{display:"flex",alignItems:"center",gap:9,width:"100%",padding:"10px 12px",border:"none",borderRadius:11,cursor:"pointer",marginBottom:3,
+              background:active===t.id?"rgba(255,255,255,.22)":"transparent",color:active===t.id?"#fff":"rgba(255,255,255,.75)",fontWeight:active===t.id?700:400,fontSize:13,textAlign:"right",fontFamily:"Tahoma,Arial,sans-serif"}}>
+            <span style={{fontSize:16}}>{t.icon}</span>{t.label}
+            {t.id==="alerts"&&alerts>0&&<span style={{marginRight:"auto",background:"#fff",color:"#DC2626",borderRadius:10,padding:"1px 7px",fontSize:11,fontWeight:700}}>{alerts}</span>}
+          </button>
+        ))}
+      </div>
+      <button onClick={onLock} style={{margin:"8px 10px",padding:"9px",border:"none",borderRadius:11,background:"rgba(255,255,255,.15)",color:"#fff",cursor:"pointer",fontSize:13,fontFamily:"Tahoma,Arial,sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
+        🔐 قفل کردن
+      </button>
+      <div style={{padding:"8px 14px",borderTop:"1px solid rgba(255,255,255,.15)",color:"rgba(255,255,255,.45)",fontSize:10,textAlign:"center"}}>
+        {new Date().toLocaleDateString("fa-IR")}
+      </div>
+    </div>
+  );
+}
+function BottomNav({active,setActive,alerts}){
+  return(
+    <nav className="bottom-nav">
+      <div className="bottom-nav-inner">
+        {TABS.map(t=>(
+          <button key={t.id} className={`bn-item${active===t.id?" active":""}`} onClick={()=>setActive(t.id)}>
+            <span className="icon">{t.icon}</span>
+            <span className="label">{t.label}{t.id==="alerts"&&alerts>0?` (${alerts})`:""}</span>
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+// ===================== APP ROOT =====================
+function App(){
+  const [locked,setLocked]=useState(true);
+  const [hasPin,setHasPin]=useState(false);
+  const [tab,setTab]=useState("dashboard");
+
+  // Load data from localStorage or use defaults
+  const [products,setProducts]=useState(()=>{
+    const d=loadFromStorage();
+    return d&&d.products?d.products:initProducts;
+  });
+  const [sales,setSales]=useState(()=>{
+    const d=loadFromStorage();
+    return d&&d.sales?d.sales:generateSales();
+  });
+  const [debtors,setDebtors]=useState(()=>{
+    const d=loadFromStorage();
+    return d&&d.debtors?d.debtors:initDebtors;
+  });
+
+  // Check pin and session on mount
+  useEffect(()=>{
+    const p=loadPin();
+    setHasPin(!!p);
+    if(p && checkSession()) setLocked(false);
+    else if(!p) setLocked(false); // no pin set yet — let them in to set one
+  },[]);
+
+  // Auto-save whenever data changes
+  useEffect(()=>{
+    saveToStorage({products,sales,debtors});
+  },[products,sales,debtors]);
+
+  const handleUnlock=()=>{ setHasPin(true); setLocked(false); };
+  const handleLock=()=>{ clearSession(); setLocked(true); };
+
+  const alerts=products.filter(p=>p.active&&p.stock<=p.minStock).length;
+
+  if(locked){
+    return <LockScreen onUnlock={handleUnlock} isSetup={!hasPin}/>;
+  }
+
+  const pages={
+    dashboard:<Dashboard products={products} sales={sales} debtors={debtors}/>,
+    sell:<Sell products={products} setProducts={setProducts} setSales={setSales}/>,
+    buy:<Buy products={products} setProducts={setProducts}/>,
+    inventory:<Inventory products={products} setProducts={setProducts}/>,
+    products:<Products products={products} setProducts={setProducts}/>,
+    debtors:<Debtors debtors={debtors} setDebtors={setDebtors}/>,
+    analysis:<Analysis sales={sales}/>,
+    alerts:<Alerts products={products} setProducts={setProducts}/>,
+    settings:<Settings onLock={handleLock}/>,
+  };
+
+  return(
+    <div>
+      <Sidebar active={tab} setActive={setTab} alerts={alerts} onLock={handleLock}/>
+      <BottomNav active={tab} setActive={setTab} alerts={alerts}/>
+      <div className="main-content">{pages[tab]}</div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+<script>
+if("serviceWorker" in navigator){
+  window.addEventListener("load",()=>{
+    navigator.serviceWorker.register("/sw.js")
+      .then(r=>console.log("SW registered"))
+      .catch(e=>console.log("SW error",e));
+  });
+}
+</script>
+</body>
+</html>
